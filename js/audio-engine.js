@@ -290,6 +290,36 @@ export class AudioEngine {
     });
   }
 
+  /**
+   * Start loading a recording at a position ahead of time (while the tape winds or flips):
+   * it plays silently there, so the browser fetches that part of the file and playback can
+   * begin at once when the tape arrives.
+   */
+  prepare(side, positionSec) {
+    if (!this.ctx || !this.usesFiles(side)) return;
+    this.ensureMediaElement();
+    const el = this.el;
+    const tracks = this.tracks[side];
+    let index = tracks.findIndex((track) => positionSec < track.start + track.duration);
+    if (index === -1) index = tracks.length - 1;
+    const track = tracks[index];
+    const offset = Math.min(Math.max(0, positionSec - track.start), Math.max(0, track.duration - 0.05));
+    this.prerolling = true;
+    this.loadTrack(track);
+    el.muted = true;
+    const go = () => {
+      if (!this.prerolling || this.session) return;
+      try {
+        if (Math.abs(el.currentTime - offset) > 0.25) el.currentTime = offset;
+      } catch {
+        /* not seekable yet */
+      }
+      el.play().catch(() => {});
+    };
+    if (el.readyState >= 1) go();
+    else el.addEventListener('loadedmetadata', go, { once: true });
+  }
+
   /** iOS only lets a media element start inside a gesture, so wake it up during the click. */
   primeMediaElement() {
     const first = this.tracks.A[0] || this.tracks.B[0];
@@ -335,6 +365,10 @@ export class AudioEngine {
     const session = this.session;
     this.session = null;
     if (session) session.end();
+    if (this.prerolling && this.el) {
+      this.prerolling = false;
+      this.el.pause();
+    }
     if (this.ctx && !keepHiss) {
       const now = this.ctx.currentTime;
       this.hissGain.gain.cancelScheduledValues(now);
@@ -437,6 +471,7 @@ export class AudioEngine {
         }
       }
       session.pending = null;
+      el.muted = false; // it may have been loading silently ahead of time
       this.fileGain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.03);
       el.play().catch((error) => console.warn('[mixtape] Audio playback was blocked.', error));
     };
