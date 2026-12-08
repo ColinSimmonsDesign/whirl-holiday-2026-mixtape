@@ -555,23 +555,12 @@ async function boot() {
   audio = new AudioEngine({
     sources: { A: audioSourceList(config.sideAAudioUrl), B: audioSourceList(config.sideBAudioUrl) },
     synthDurations: synthDurations(config),
-    tapeEffects: config.tapeEffects,
     onDuration: (side, seconds) => dispatch({ type: 'SET_DURATION', side, seconds }),
     onSourceStatus: (side, message) => {
       const status = $(`#audio-status-${side}`);
       if (status) status.textContent = message;
     },
   });
-
-  // Tape hiss switch (on the track list card). Off by default.
-  const tapeToggle = $('#tape-toggle');
-  const showTape = () => tapeToggle.setAttribute('aria-checked', String(audio.tapeEffects));
-  tapeToggle.addEventListener('click', () => {
-    audio.setTapeEffects(!audio.tapeEffects);
-    showTape();
-    trackEvent('mixtape_tape_hiss', { enabled: audio.tapeEffects });
-  });
-  showTape();
 
   renderTracks();
   render();

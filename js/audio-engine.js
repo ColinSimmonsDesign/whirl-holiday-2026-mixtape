@@ -1,13 +1,8 @@
-// Web Audio "analog" engine.
+// Audio engine.
 //
-//   track source ─┬─► wow/flutter delay ──► tape tone (HP, LP, soft saturation) ──► master   (tape effect on)
-//                 └─► master                                                                 (tape effect off)
-//   tape hiss ─────────────────────────────────────────────────────────────────► master
-//   mechanical SFX + shuttle motor ────────────────────────────────────────────► master
-//
-// The track source for each side is either the built-in procedural synth or recorded
-// audio files. Both feed the same input node, so recordings inherit the hiss, the
-// wow/flutter and the mechanical sounds without any extra work.
+// Recorded audio plays natively through a single HTMLAudioElement (avoiding WebKit's
+// MediaElementAudioSourceNode ring-buffer stutter and trailing-audio bleed in Safari).
+// Mechanical foley, shuttle motor, and the built-in placeholder synth run in Web Audio.
 
 const midiToHz = (note) => 440 * 2 ** ((note - 69) / 12);
 
@@ -62,8 +57,7 @@ export class AudioEngine {
    * @param {(side: 'A'|'B', seconds: number) => void} options.onDuration
    * @param {(side: 'A'|'B', message: string) => void} [options.onSourceStatus]
    */
-  constructor({ sources, synthDurations = { A: 180, B: 180 }, tapeEffects = false, onDuration, onSourceStatus }) {
-    this.tapeEffects = tapeEffects;
+  constructor({ sources, synthDurations = { A: 180, B: 180 }, onDuration, onSourceStatus }) {
     this.synthDurations = { ...synthDurations };
     this.volume = 1;
     this.onDuration = onDuration || (() => {});
@@ -182,59 +176,13 @@ export class AudioEngine {
     this.noise = createNoiseBuffer(ctx, 2);
     this.impulse = createImpulse(ctx, 2.4);
 
-    // Music bus: every track source connects to musicIn.
+    // Music bus for the built-in placeholder synth.
     this.musicIn = ctx.createGain();
     this.meter = ctx.createAnalyser();
     this.meter.fftSize = 512;
     this.meterData = new Float32Array(this.meter.fftSize);
     this.musicIn.connect(this.meter);
-    const wow = ctx.createDelay(0.1);
-    wow.delayTime.value = 0.02;
-    // A modulated delay line bends pitch: deviation = 2π · rate · depth.
-    for (const [rate, depth] of [
-      [0.55, 0.0009], // wow, about ±0.3 %
-      [0.13, 0.0016], // slow speed drift
-      [6.3, 0.00003], // flutter, about ±0.1 %
-    ]) {
-      const lfo = ctx.createOscillator();
-      lfo.frequency.value = rate;
-      const amount = ctx.createGain();
-      amount.gain.value = depth;
-      lfo.connect(amount).connect(wow.delayTime);
-      lfo.start();
-    }
-    const highpass = ctx.createBiquadFilter();
-    highpass.type = 'highpass';
-    highpass.frequency.value = 55;
-    const lowpass = ctx.createBiquadFilter();
-    lowpass.type = 'lowpass';
-    lowpass.frequency.value = 8200;
-    lowpass.Q.value = 0.4;
-    const saturation = ctx.createWaveShaper();
-    saturation.curve = softClipCurve(1.6);
-    saturation.oversample = '2x';
-    // Two paths out of the music bus: through the tape effect, or straight to the output.
-    this.tapeWet = ctx.createGain();
-    this.tapeWet.gain.value = this.tapeEffects ? 1 : 0;
-    this.tapeDry = ctx.createGain();
-    this.tapeDry.gain.value = this.tapeEffects ? 0 : 1;
-    this.musicIn.connect(this.tapeWet).connect(wow).connect(highpass).connect(lowpass).connect(saturation).connect(this.master);
-    this.musicIn.connect(this.tapeDry).connect(this.master);
-
-    // Tape hiss, audible only while the tape is moving past the head.
-    const hiss = ctx.createBufferSource();
-    hiss.buffer = this.noise;
-    hiss.loop = true;
-    const hissHigh = ctx.createBiquadFilter();
-    hissHigh.type = 'highpass';
-    hissHigh.frequency.value = 2600;
-    const hissLow = ctx.createBiquadFilter();
-    hissLow.type = 'lowpass';
-    hissLow.frequency.value = 10500;
-    this.hissGain = ctx.createGain();
-    this.hissGain.gain.value = 0;
-    hiss.connect(hissHigh).connect(hissLow).connect(this.hissGain).connect(this.master);
-    hiss.start();
+    this.musicIn.connect(this.master);
 
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = 0.8;
@@ -273,13 +221,11 @@ export class AudioEngine {
   }
 
   ensureMediaElement() {
-    if (this.el || !this.ctx) return;
+    if (this.el) return;
     const el = (this.el = new Audio());
     el.preload = 'auto';
     el.playsInline = true;
-    this.fileGain = this.ctx.createGain();
-    this.fileGain.gain.value = 0;
-    this.ctx.createMediaElementSource(el).connect(this.fileGain).connect(this.musicIn);
+    el.volume = this.volume;
     el.addEventListener('ended', () => this.onTrackEnded());
     el.addEventListener('error', () => {
       const session = this.session;
@@ -313,9 +259,6 @@ export class AudioEngine {
   loadTrack(track) {
     if (this.el.dataset.url === track.url) return false;
     this.el.dataset.url = track.url;
-    const crossOrigin = /^https?:/i.test(track.url) && new URL(track.url).origin !== location.origin;
-    if (crossOrigin) this.el.crossOrigin = 'anonymous';
-    else this.el.removeAttribute('crossorigin');
     this.el.src = track.url;
     this.el.load();
     return true;
@@ -324,47 +267,27 @@ export class AudioEngine {
   // --- Transport ---------------------------------------------------------------------
 
   play(side, positionSec = 0) {
-    this.stop({ keepHiss: true });
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    this.hissGain.gain.cancelScheduledValues(now);
-    this.hissGain.gain.setTargetAtTime(this.tapeEffects ? 0.011 : 0, now, 0.08);
+    this.stop();
     if (this.usesFiles(side)) this.startFileSession(side, positionSec);
-    else this.startSynthSession(side, positionSec);
+    else if (this.ctx) this.startSynthSession(side, positionSec);
   }
 
-  stop({ keepHiss = false } = {}) {
+  stop() {
     const session = this.session;
     this.session = null;
     if (session) session.end();
-    if (this.ctx && !keepHiss) {
-      const now = this.ctx.currentTime;
-      this.hissGain.gain.cancelScheduledValues(now);
-      this.hissGain.gain.setTargetAtTime(0, now, 0.04);
-    }
   }
 
-  /** Tape position of the sounding source in seconds, or null when nothing is playing. */
   /** 0..1, set by the volume wheel. */
-  /** Tape hiss, wobble and warmth on or off. Off plays the recordings exactly as mastered. */
-  setTapeEffects(on) {
-    this.tapeEffects = Boolean(on);
-    if (!this.ctx) return;
-    const now = this.ctx.currentTime;
-    this.tapeWet.gain.setTargetAtTime(this.tapeEffects ? 1 : 0, now, 0.05);
-    this.tapeDry.gain.setTargetAtTime(this.tapeEffects ? 0 : 1, now, 0.05);
-    this.hissGain.gain.cancelScheduledValues(now);
-    this.hissGain.gain.setTargetAtTime(this.tapeEffects && this.session ? 0.011 : 0, now, 0.05);
-  }
-
   setVolume(value) {
     this.volume = Math.min(1, Math.max(0, value));
+    if (this.el) this.el.volume = this.volume;
     if (this.ctx) this.master.gain.setTargetAtTime(0.9 * this.volume, this.ctx.currentTime, 0.03);
   }
 
   /** Rough loudness of the music right now (0..1), for things that move with it. */
   getLevel() {
-    if (!this.meter || !this.session) return 0;
+    if (!this.meter || this.session?.kind !== 'synth') return 0;
     this.meter.getFloatTimeDomainData(this.meterData);
     let sum = 0;
     for (let i = 0; i < this.meterData.length; i += 1) sum += this.meterData[i] ** 2;
@@ -395,7 +318,6 @@ export class AudioEngine {
     const el = this.el;
     const tracks = this.tracks[side];
     const total = this.sideDuration(side);
-    const ctx = this.ctx;
     const session = {
       kind: 'file',
       side,
@@ -412,8 +334,6 @@ export class AudioEngine {
         session.cleanup?.();
         session.cleanup = null;
         el.pause();
-        this.fileGain.gain.cancelScheduledValues(ctx.currentTime);
-        this.fileGain.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
       },
     };
     this.session = session;
@@ -433,17 +353,11 @@ export class AudioEngine {
     session.pending = positionSec;
 
     let fallback = 0;
-    let fadedIn = false;
-    const fadeIn = () => {
-      if (fadedIn || this.session !== session) return;
-      fadedIn = true;
+    const onPlaying = () => {
+      if (this.session !== session) return;
       clearTimeout(fallback);
-      el.removeEventListener('playing', fadeIn);
+      el.removeEventListener('playing', onPlaying);
       session.pending = null;
-      const now = this.ctx.currentTime;
-      this.fileGain.gain.cancelScheduledValues(now);
-      this.fileGain.gain.setValueAtTime(0, now);
-      this.fileGain.gain.linearRampToValueAtTime(1, now + 0.05);
     };
 
     const begin = () => {
@@ -458,20 +372,16 @@ export class AudioEngine {
           /* not seekable yet; play from where it is */
         }
       }
-      // Call play() immediately so Safari buffers after a seek without stalling,
-      // but hold fileGain at 0 until `playing` fires (with a 1 s safety fallback).
-      const now = this.ctx.currentTime;
-      this.fileGain.gain.cancelScheduledValues(now);
-      this.fileGain.gain.setValueAtTime(0, now);
-      el.addEventListener('playing', fadeIn);
-      fallback = setTimeout(fadeIn, 1000);
+      el.volume = this.volume;
+      el.addEventListener('playing', onPlaying);
+      fallback = setTimeout(onPlaying, 1000);
       el.play().catch((error) => console.warn('[mixtape] Audio playback was blocked.', error));
     };
 
     session.cleanup = () => {
       clearTimeout(fallback);
       el.removeEventListener('loadedmetadata', begin);
-      el.removeEventListener('playing', fadeIn);
+      el.removeEventListener('playing', onPlaying);
     };
 
     const changed = this.loadTrack(track);
@@ -933,13 +843,4 @@ function createImpulse(ctx, seconds) {
   return buffer;
 }
 
-function softClipCurve(drive) {
-  const samples = 1024;
-  const curve = new Float32Array(samples);
-  const norm = Math.tanh(drive);
-  for (let i = 0; i < samples; i += 1) {
-    const x = (i / (samples - 1)) * 2 - 1;
-    curve[i] = Math.tanh(x * drive) / norm;
-  }
-  return curve;
-}
+
