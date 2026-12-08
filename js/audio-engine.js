@@ -236,23 +236,26 @@ export class AudioEngine {
     });
   }
 
-  /** iOS only lets a media element start inside a gesture, so wake it up during the click. */
+  /** iOS only lets a media element start inside a gesture, so wake it up with silence during the click. */
   primeMediaElement() {
-    const first = this.tracks.A[0] || this.tracks.B[0];
-    if (!first || this.primed) return;
+    if (this.primed) return;
     this.ensureMediaElement();
     if (!this.el) return;
     this.primed = true;
-    this.loadTrack(first);
-    this.el.muted = true;
-    this.el
-      .play()
+    const el = this.el;
+    el.muted = true;
+    el.src = silentWavUrl();
+    el.play()
       .then(() => {
-        if (this.session?.kind !== 'file') this.el.pause();
+        if (this.session?.kind === 'file') return;
+        el.pause();
+        el.muted = false;
+        // Pre-buffer Side A silently during the insert animation without playing it.
+        const first = this.tracks.A[0] || this.tracks.B[0];
+        if (first && !this.session) this.loadTrack(first);
       })
-      .catch(() => {})
-      .finally(() => {
-        this.el.muted = false;
+      .catch(() => {
+        el.muted = false;
       });
   }
 
@@ -372,6 +375,7 @@ export class AudioEngine {
           /* not seekable yet; play from where it is */
         }
       }
+      el.muted = false;
       el.volume = this.volume;
       el.addEventListener('playing', onPlaying);
       fallback = setTimeout(onPlaying, 1000);
