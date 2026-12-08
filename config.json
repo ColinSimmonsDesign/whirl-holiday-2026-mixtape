@@ -1,0 +1,59 @@
+{
+  "greetingTitle": "",
+  "noteBody": "Baggy jeans are back. Headphones have cords again. And everything sounds cooler on cassette. Who knew?\n\nBut some things never go out of style: creativity, collaboration, and connection. We're grateful to work with extraordinary people like you who remind us of that every day.\n\nOn your behalf, we've made a donation to Ronald McDonald House Toronto and the Red Door Family Shelter this holiday season.\n\nAnd because we can't resist a good throwback, we made you a mixtape. Consider this our love letter to a fantastic year of working together.\n\nHappy Holidays!",
+  "senderName": "— Whirl",
+  "brandName": "Whirl",
+  "sideATitle": "Holiday Mixtape",
+  "sideBTitle": "A Fantastic Year",
+  "artworkDataUrl": null,
+  "artworkBDataUrl": null,
+  "artworkShowText": false,
+  "sideAAudioUrl": "audio/side-a.m4a",
+  "sideBAudioUrl": "audio/side-b.m4a",
+  "synthDurationSec": 300,
+  "synthDurationSecB": 240,
+  "tracks": {
+    "A": [
+      {
+        "title": "Intro",
+        "start": 0
+      },
+      {
+        "title": "Brittany",
+        "start": 47
+      },
+      {
+        "title": "Stephen",
+        "start": 258
+      },
+      {
+        "title": "Kelly",
+        "start": 484
+      },
+      {
+        "title": "Suzanne",
+        "start": 732
+      }
+    ],
+    "B": [
+      {
+        "title": "Leigha",
+        "start": 0
+      },
+      {
+        "title": "Emily",
+        "start": 272
+      },
+      {
+        "title": "Colin",
+        "start": 842
+      },
+      {
+        "title": "Outro",
+        "start": 1052
+      }
+    ]
+  },
+  "endOfSide": "flip_then_stop",
+  "locked": true
+}

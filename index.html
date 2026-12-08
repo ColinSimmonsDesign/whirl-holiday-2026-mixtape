@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Whirl Holiday Mixtape</title>
+    <meta name="description" content="Happy Holidays from Whirl. We made you a mixtape." />
+    <meta name="theme-color" content="#CCDAE9" />
+    <!-- Link preview for direct links to the card. On the Webflow page, Webflow sets its own. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Whirl Holiday Mixtape" />
+    <meta property="og:description" content="Happy Holidays from Whirl. We made you a mixtape." />
+    <meta property="og:image" content="https://colinsimmonsdesign.github.io/whirl-holiday-2026-mixtape/preview.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" href="fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="css/styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.min.js",
+          "three/addons/": "./vendor/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage" class="stage" aria-hidden="true"></div>
+
+    <main id="app" class="app">
+      <p id="announcer" class="visually-hidden" aria-live="polite"></p>
+
+      <!-- Greeting note: shown on arrival, and recallable any time without stopping the music. -->
+      <div id="note-layer" class="note-layer is-open">
+        <section id="note" class="note" role="dialog" aria-labelledby="note-title" tabindex="-1">
+          <div class="note__stripes" aria-hidden="true"><span></span><span></span><span></span></div>
+          <h1 id="note-title" class="note__title"></h1>
+          <div id="note-body" class="note__body"></div>
+          <p id="note-sender" class="note__sender"></p>
+          <div class="note__actions">
+            <button id="note-action" class="button button--primary" type="button">Insert mixtape</button>
+          </div>
+        </section>
+      </div>
+
+      <p id="hint" class="hint" hidden>Drag to look around. Tap the keys, turn the volume wheel.</p>
+
+      <!-- Track list: the cassette's fold-out card. Tapping a name winds the tape to it. -->
+      <aside id="tracks" class="jcard" aria-label="Track list" hidden>
+        <div class="jcard__stripes" aria-hidden="true"><span></span><span></span><span></span></div>
+        <button id="tracks-close" class="key key--small key--light jcard__close" type="button" aria-label="Close track list">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+        </button>
+        <div class="jcard__sides">
+          <section>
+            <h2 class="jcard__side jcard__side--a">SIDE A</h2>
+            <ol id="tracks-A" class="jcard__list"></ol>
+          </section>
+          <section>
+            <h2 class="jcard__side jcard__side--b">SIDE B</h2>
+            <ol id="tracks-B" class="jcard__list"></ol>
+          </section>
+        </div>
+      </aside>
+
+      <!-- Transport dock: appears once the tape is in. -->
+      <section id="dock" class="dock" aria-label="Mixtape player" hidden>
+        <div class="dock__progress" aria-hidden="true"><span id="progress-bar"></span></div>
+        <div class="dock__inner">
+          <div class="dock__readout">
+            <span id="side-readout" class="readout readout--side">SIDE A</span>
+            <span id="time-readout" class="readout readout--time" role="timer" aria-label="Tape counter">00:00</span>
+            <span id="track-title" class="dock__title"></span>
+          </div>
+
+          <div class="dock__transport" role="group" aria-label="Transport">
+            <button class="key" type="button" data-action="rew" aria-label="Rewind" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 5.5v13L2.5 12zM21.5 5.5v13L12.5 12z" /></svg>
+            </button>
+            <button class="key key--play" type="button" data-action="toggle" aria-label="Pause">
+              <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12.5-7.5z" /></svg>
+              <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 5h4v14h-4zM13.5 5h4v14h-4z" /></svg>
+            </button>
+            <button class="key" type="button" data-action="ff" aria-label="Fast-forward" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 5.5v13l9-6.5zM12.5 5.5v13l9-6.5z" /></svg>
+            </button>
+            <button class="key key--eject" type="button" data-action="eject" aria-label="Eject and flip to the other side">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5l8 9.5H4zM4 16.5h16v3H4z" /></svg>
+            </button>
+            <button id="tracks-toggle" class="key key--tracks" type="button" aria-label="Track list" title="Track list" aria-expanded="false" aria-controls="tracks">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h2M9 6.5h11M4 12h2M9 12h11M4 17.5h2M9 17.5h11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+            </button>
+          </div>
+
+          <div class="dock__actions">
+            <button id="read-note" class="button button--ghost" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h10l4 4v13H5zM14.5 4v4h4M8 12h8M8 15.5h8M8 8.5h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" /></svg>
+              <span>Read Note</span>
+            </button>
+            <button id="dock-toggle" class="key key--small" type="button" aria-label="Collapse player controls" aria-expanded="true">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Customize studio: only rendered into view with ?edit=1 on an unlocked card. -->
+      <button id="customize-open" class="button button--customize" type="button" hidden>Customize</button>
+      <aside id="drawer" class="drawer" aria-label="Customize the card" hidden>
+        <header class="drawer__header">
+          <h2>Customize</h2>
+          <button id="customize-close" class="key key--small key--light" type="button" aria-label="Close customize panel">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>
+          </button>
+        </header>
+        <form id="customize-form" class="drawer__form" autocomplete="off">
+          <fieldset>
+            <legend>Greeting note</legend>
+            <label>Title <input name="greetingTitle" type="text" maxlength="80" /></label>
+            <label>Message <textarea name="noteBody" rows="9" maxlength="4000"></textarea></label>
+            <p class="field-help">Leave a blank line between paragraphs.</p>
+            <label>Sign-off <input name="senderName" type="text" maxlength="80" /></label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Cassette label</legend>
+            <label>Side A title <input name="sideATitle" type="text" maxlength="48" /></label>
+            <label>Side B title <input name="sideBTitle" type="text" maxlength="48" /></label>
+            <label>Side A artwork <input name="artworkA" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" /></label>
+            <label>Side B artwork <input name="artworkB" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" /></label>
+            <p class="field-help">Full-bleed sticker, 92 × 39 mm (2760 × 1170 px works well). The reel window is cut out of the centre. Side B uses Side A's artwork if left empty.</p>
+            <label class="check"><input name="artworkShowText" type="checkbox" /> Print the side badge and title over the artwork</label>
+            <button id="artwork-clear" class="button button--quiet" type="button">Remove artwork</button>
+          </fieldset>
+
+          <fieldset>
+            <legend>Track list</legend>
+            <label>Side A tracks <textarea name="tracksA" rows="5" spellcheck="false"></textarea></label>
+            <label>Side B tracks <textarea name="tracksB" rows="5" spellcheck="false"></textarea></label>
+            <p class="field-help">One per line, start time then name, for example <code>01:00 Kelly</code>. Applied when you click out of the box.</p>
+          </fieldset>
+
+          <fieldset>
+            <legend>Audio</legend>
+            <label>Side A file path <input name="sideAAudioUrl" type="text" placeholder="audio/side-a.mp3" /></label>
+            <p id="audio-status-A" class="field-status"></p>
+            <label>Side B file path <input name="sideBAudioUrl" type="text" placeholder="audio/side-b.mp3" /></label>
+            <p id="audio-status-B" class="field-status"></p>
+            <p class="field-help">Paths are relative to the card folder. Separate several tracks with commas to play them in order. Leave empty for the synth placeholder.</p>
+            <label>Audition a local file on Side A <input name="testAudioA" type="file" accept="audio/*" /></label>
+            <label>Audition a local file on Side B <input name="testAudioB" type="file" accept="audio/*" /></label>
+            <p class="field-help">Auditions last until you reload and are not part of the export.</p>
+            <label>When a side ends
+              <select name="endOfSide">
+                <option value="flip_then_stop">Flip to Side B, then stop</option>
+                <option value="stop">Stop</option>
+                <option value="loop">Keep flipping forever</option>
+              </select>
+            </label>
+          </fieldset>
+
+          <fieldset>
+            <legend>Publish</legend>
+            <label class="check"><input name="lockOnExport" type="checkbox" checked /> Lock the card (turns off <code>?edit=1</code>)</label>
+            <button id="export-config" class="button button--primary button--block" type="button">Export config.json</button>
+            <p class="field-help">Replace <code>config.json</code> in the card folder with the downloaded file and re-upload. Changes here are a draft saved in this browser only until you do.</p>
+            <p id="draft-status" class="field-status"></p>
+            <button id="reset-draft" class="button button--quiet" type="button">Discard draft</button>
+          </fieldset>
+        </form>
+      </aside>
+    </main>
+
+    <noscript><p class="noscript">Happy Holidays from Whirl. Turn on JavaScript to play the mixtape.</p></noscript>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
