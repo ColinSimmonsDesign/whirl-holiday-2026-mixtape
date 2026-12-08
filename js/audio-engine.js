@@ -427,14 +427,38 @@ export class AudioEngine {
 
     const begin = () => {
       if (this.session !== session) return;
-      try {
-        el.currentTime = offset;
-      } catch {
-        /* not seekable yet; play from the start of the file */
+      // Seek only when the playhead is really somewhere else. A seek to where it already is
+      // still throws away the buffered audio, and Safari stutters as it restarts.
+      if (Math.abs(el.currentTime - offset) > 0.25) {
+        try {
+          el.currentTime = offset;
+        } catch {
+          /* not seekable yet; play from where it is */
+        }
       }
-      session.pending = null;
-      this.fileGain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.03);
-      el.play().catch((error) => console.warn('[mixtape] Audio playback was blocked.', error));
+      // Start only once there is audio buffered ahead, then fade in over a few milliseconds
+      // as sound actually begins, so a hesitant start is never heard.
+      const start = () => {
+        clearTimeout(fallback);
+        el.removeEventListener('canplay', start);
+        if (this.session !== session) return;
+        el.addEventListener(
+          'playing',
+          () => {
+            if (this.session !== session) return;
+            session.pending = null;
+            const now = this.ctx.currentTime;
+            this.fileGain.gain.cancelScheduledValues(now);
+            this.fileGain.gain.setValueAtTime(0, now);
+            this.fileGain.gain.linearRampToValueAtTime(1, now + 0.06);
+          },
+          { once: true },
+        );
+        el.play().catch((error) => console.warn('[mixtape] Audio playback was blocked.', error));
+      };
+      const fallback = setTimeout(start, 4000); // a slow connection still gets going
+      if (el.readyState >= 3) start();
+      else el.addEventListener('canplay', start);
     };
     this.loadTrack(track);
     if (el.readyState >= 1) begin();
