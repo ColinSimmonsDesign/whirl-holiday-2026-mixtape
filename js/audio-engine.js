@@ -1,6 +1,7 @@
 // Web Audio "analog" engine.
 //
-//   track source ──► wow/flutter delay ──► tape tone (HP, LP, soft saturation) ──► master
+//   track source ─┬─► wow/flutter delay ──► tape tone (HP, LP, soft saturation) ──► master   (tape effect on)
+//                 └─► master                                                                 (tape effect off)
 //   tape hiss ─────────────────────────────────────────────────────────────────► master
 //   mechanical SFX + shuttle motor ────────────────────────────────────────────► master
 //
@@ -61,7 +62,8 @@ export class AudioEngine {
    * @param {(side: 'A'|'B', seconds: number) => void} options.onDuration
    * @param {(side: 'A'|'B', message: string) => void} [options.onSourceStatus]
    */
-  constructor({ sources, synthDurations = { A: 180, B: 180 }, onDuration, onSourceStatus }) {
+  constructor({ sources, synthDurations = { A: 180, B: 180 }, tapeEffects = false, onDuration, onSourceStatus }) {
+    this.tapeEffects = tapeEffects;
     this.synthDurations = { ...synthDurations };
     this.volume = 1;
     this.onDuration = onDuration || (() => {});
@@ -211,7 +213,13 @@ export class AudioEngine {
     const saturation = ctx.createWaveShaper();
     saturation.curve = softClipCurve(1.6);
     saturation.oversample = '2x';
-    this.musicIn.connect(wow).connect(highpass).connect(lowpass).connect(saturation).connect(this.master);
+    // Two paths out of the music bus: through the tape effect, or straight to the output.
+    this.tapeWet = ctx.createGain();
+    this.tapeWet.gain.value = this.tapeEffects ? 1 : 0;
+    this.tapeDry = ctx.createGain();
+    this.tapeDry.gain.value = this.tapeEffects ? 0 : 1;
+    this.musicIn.connect(this.tapeWet).connect(wow).connect(highpass).connect(lowpass).connect(saturation).connect(this.master);
+    this.musicIn.connect(this.tapeDry).connect(this.master);
 
     // Tape hiss, audible only while the tape is moving past the head.
     const hiss = ctx.createBufferSource();
@@ -318,7 +326,7 @@ export class AudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.hissGain.gain.cancelScheduledValues(now);
-    this.hissGain.gain.setTargetAtTime(0.011, now, 0.08);
+    this.hissGain.gain.setTargetAtTime(this.tapeEffects ? 0.011 : 0, now, 0.08);
     if (this.usesFiles(side)) this.startFileSession(side, positionSec);
     else this.startSynthSession(side, positionSec);
   }
@@ -336,6 +344,17 @@ export class AudioEngine {
 
   /** Tape position of the sounding source in seconds, or null when nothing is playing. */
   /** 0..1, set by the volume wheel. */
+  /** Tape hiss, wobble and warmth on or off. Off plays the recordings exactly as mastered. */
+  setTapeEffects(on) {
+    this.tapeEffects = Boolean(on);
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.tapeWet.gain.setTargetAtTime(this.tapeEffects ? 1 : 0, now, 0.05);
+    this.tapeDry.gain.setTargetAtTime(this.tapeEffects ? 0 : 1, now, 0.05);
+    this.hissGain.gain.cancelScheduledValues(now);
+    this.hissGain.gain.setTargetAtTime(this.tapeEffects && this.session ? 0.011 : 0, now, 0.05);
+  }
+
   setVolume(value) {
     this.volume = Math.min(1, Math.max(0, value));
     if (this.ctx) this.master.gain.setTargetAtTime(0.9 * this.volume, this.ctx.currentTime, 0.03);

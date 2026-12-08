@@ -17,6 +17,13 @@
     <link rel="preload" href="fonts/poppins-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="fonts/poppins-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="css/styles.css" />
+    <script>
+      // Wide screens: open with the note centred while the 3D player loads (main.js ends this).
+      if (matchMedia('(min-width: 1100px) and (min-height: 560px)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.documentElement.classList.add('is-intro');
+        setTimeout(() => document.documentElement.classList.remove('is-intro'), 12000); // safety net
+      }
+    </script>
     <script type="importmap">
       {
         "imports": {
@@ -62,6 +69,10 @@
             <h2 class="jcard__side jcard__side--b">SIDE B</h2>
             <ol id="tracks-B" class="jcard__list"></ol>
           </section>
+        </div>
+        <div class="jcard__setting">
+          <span id="tape-label">Tape hiss</span>
+          <button id="tape-toggle" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="tape-label"><span></span></button>
         </div>
       </aside>
 

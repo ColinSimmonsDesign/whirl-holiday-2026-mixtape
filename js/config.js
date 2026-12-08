@@ -48,6 +48,8 @@ export const DEFAULT_CONFIG = Object.freeze({
     ],
   },
   endOfSide: 'flip_then_stop',
+  // Tape hiss, wobble and warmth over the music. Off by default; visitors can switch it on.
+  tapeEffects: false,
   locked: false,
 });
 
@@ -113,6 +115,7 @@ export function normalizeConfig(raw) {
   const tracks = input.tracks && typeof input.tracks === 'object' ? input.tracks : {};
   config.tracks = { A: cleanTracks(tracks.A, DEFAULT_CONFIG.tracks.A), B: cleanTracks(tracks.B, DEFAULT_CONFIG.tracks.B) };
   config.endOfSide = END_OF_SIDE_MODES.includes(input.endOfSide) ? input.endOfSide : DEFAULT_CONFIG.endOfSide;
+  config.tapeEffects = input.tapeEffects === true;
   config.locked = input.locked === true;
   return config;
 }

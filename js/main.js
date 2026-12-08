@@ -210,6 +210,18 @@ async function boot() {
   // --- Rendering the 2D interface ---------------------------------------------------------------
   let shownTime = '';
   let hasRendered = false;
+  // On wide screens the note opens centred while the 3D player loads (set up in index.html),
+  // then glides left as the player fades in beside it.
+  const root = document.documentElement;
+  let intro = root.classList.contains('is-intro');
+  function endIntro() {
+    if (!intro) return;
+    intro = false;
+    root.classList.add('is-settling');
+    root.classList.remove('is-intro');
+    render();
+    setTimeout(() => root.classList.remove('is-settling'), 1300);
+  }
   function renderClock() {
     const time = formatTime(state.tapePositionSec);
     if (time !== shownTime) {
@@ -317,7 +329,7 @@ async function boot() {
     el.dock.setAttribute('aria-busy', String(isBusy(state)));
 
     // Keep the player in view: beside the note on wide screens, and clear of the dock.
-    scene.setViewShift(noteOpen && WIDE_LAYOUT.matches ? -0.27 : 0, hasInsertedOnce ? 0.045 : 0, !hasRendered);
+    scene.setViewShift(noteOpen && WIDE_LAYOUT.matches && !intro ? -0.27 : 0, hasInsertedOnce ? 0.045 : 0, !hasRendered);
     hasRendered = true;
     renderClock();
   }
@@ -340,6 +352,7 @@ async function boot() {
       return;
     }
     audio.unlock(); // must happen inside this click for browsers to allow sound
+    endIntro();
     dispatch({ type: 'INSERT' });
   });
   el.noteLayer.addEventListener('click', (event) => {
@@ -384,8 +397,12 @@ async function boot() {
     if (draw) scene.render();
     renderClock();
   }
+  let framesDrawn = 0;
   const frame = (now) => {
     step(now, true);
+    // A few frames in, the player is on screen: let the note make room for it.
+    framesDrawn += 1;
+    if (framesDrawn === 3 && intro) setTimeout(endIntro, 450);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -496,12 +513,22 @@ async function boot() {
   audio = new AudioEngine({
     sources: { A: audioSourceList(config.sideAAudioUrl), B: audioSourceList(config.sideBAudioUrl) },
     synthDurations: synthDurations(config),
+    tapeEffects: config.tapeEffects,
     onDuration: (side, seconds) => dispatch({ type: 'SET_DURATION', side, seconds }),
     onSourceStatus: (side, message) => {
       const status = $(`#audio-status-${side}`);
       if (status) status.textContent = message;
     },
   });
+
+  // Tape hiss switch (on the track list card). Off by default.
+  const tapeToggle = $('#tape-toggle');
+  const showTape = () => tapeToggle.setAttribute('aria-checked', String(audio.tapeEffects));
+  tapeToggle.addEventListener('click', () => {
+    audio.setTapeEffects(!audio.tapeEffects);
+    showTape();
+  });
+  showTape();
 
   renderTracks();
   render();
