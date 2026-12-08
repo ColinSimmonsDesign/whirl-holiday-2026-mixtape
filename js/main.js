@@ -176,8 +176,6 @@ async function boot() {
             trigger: next.flipReason === 'seek' ? 'track' : next.flipReason === 'user' ? 'eject' : 'auto',
           });
           announce(`Flipping the tape to Side ${otherSide(next.activeSide)}`);
-          // Load the other side's audio during the flip, so it starts the moment the door shuts.
-          audio.prepare(otherSide(next.activeSide), next.pendingSeek ?? 0);
           scene.playFlip(otherSide(next.activeSide)).then(() => dispatch({ type: 'FLIP_DONE' }));
           break;
         case 'playing':
@@ -195,13 +193,11 @@ async function boot() {
         case 'rewinding':
           audio.stop();
           audio.shuttle('rew');
-          if (next.seekTarget !== null) audio.prepare(next.activeSide, next.seekTarget);
           announce('Rewinding');
           break;
         case 'fast_forwarding':
           audio.stop();
           audio.shuttle('ff');
-          if (next.seekTarget !== null) audio.prepare(next.activeSide, next.seekTarget);
           announce('Fast-forwarding');
           break;
         default:
