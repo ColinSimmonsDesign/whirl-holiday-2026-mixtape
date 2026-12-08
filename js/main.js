@@ -17,6 +17,7 @@ import {
   writeDraft,
 } from './config.js';
 import { AudioEngine } from './audio-engine.js';
+import { track as trackEvent, trackOnce } from './analytics.js';
 import { drawLabel, loadImage } from './label.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -170,6 +171,10 @@ async function boot() {
           audio.shuttle(null);
           audio.stop();
           if (next.flipReason === 'auto') audio.sfx('stop');
+          trackEvent('mixtape_side_flip', {
+            to_side: otherSide(next.activeSide),
+            trigger: next.flipReason === 'seek' ? 'track' : next.flipReason === 'user' ? 'eject' : 'auto',
+          });
           announce(`Flipping the tape to Side ${otherSide(next.activeSide)}`);
           scene.playFlip(otherSide(next.activeSide)).then(() => dispatch({ type: 'FLIP_DONE' }));
           break;
@@ -291,7 +296,10 @@ async function boot() {
     const track = config.tracks[button.dataset.side][Number(button.dataset.index)];
     const before = state;
     dispatch({ type: 'SEEK', side: button.dataset.side, positionSec: track.start });
-    if (state !== before) audio.sfx('key');
+    if (state !== before) {
+      audio.sfx('key');
+      trackEvent('mixtape_track_jump', { side: button.dataset.side, track: track.title });
+    }
   });
 
   // --- Volume (the thumbwheel on the player, or the arrow keys) ---------------------------------
@@ -354,11 +362,15 @@ async function boot() {
     audio.unlock(); // must happen inside this click for browsers to allow sound
     endIntro();
     dispatch({ type: 'INSERT' });
+    trackEvent('mixtape_insert');
   });
   el.noteLayer.addEventListener('click', (event) => {
     if (event.target === el.noteLayer) dispatch({ type: 'CLOSE_NOTE' });
   });
-  el.readNote.addEventListener('click', () => dispatch({ type: state.noteOpen ? 'CLOSE_NOTE' : 'OPEN_NOTE' }));
+  el.readNote.addEventListener('click', () => {
+    if (!state.noteOpen) trackEvent('mixtape_note_reopen');
+    dispatch({ type: state.noteOpen ? 'CLOSE_NOTE' : 'OPEN_NOTE' });
+  });
   for (const button of el.transport) {
     button.addEventListener('click', () => transportAction(button.dataset.action));
   }
@@ -386,11 +398,41 @@ async function boot() {
 
   // --- Main loop --------------------------------------------------------------------------------
   let lastTime = performance.now();
+  // --- Listening analytics -------------------------------------------------------------------
+  // Only real playback counts: winding the tape does not add minutes or reach milestones.
+  let secondsListened = 0;
+  const heardBySide = { A: 0, B: 0 };
+  function measureListening(played, side) {
+    secondsListened += played;
+    const minute = Math.floor(secondsListened / 60);
+    if (minute >= 1) trackOnce(`minute-${minute}`, 'mixtape_listen_minute', { minute });
+
+    // Milestones count how much of each side was actually heard, so jumping ahead to a
+    // track doesn't count as having listened to everything before it.
+    heardBySide[side] += played;
+    const duration = state.durations[side];
+    const percent = duration > 0 ? (heardBySide[side] / duration) * 100 : 0;
+    for (const mark of [25, 50, 75, 100]) {
+      // 100% allows a couple of seconds' slack for the moment the tape stops.
+      if (percent >= (mark === 100 ? 98 : mark)) trackOnce(`progress-${side}-${mark}`, 'mixtape_progress', { side, percent: mark });
+    }
+    if (state.phase === 'playing' && state.activeSide === side) {
+      const index = currentTrackIndex(config.tracks[side], state.tapePositionSec);
+      const current = config.tracks[side][index];
+      if (current) trackOnce(`track-${side}-${index}`, 'mixtape_track_play', { side, track: current.title });
+    }
+  }
+
   function step(now, draw) {
     const dt = Math.min(1.5, Math.max(0, (now - lastTime) / 1000));
     lastTime = now;
+    const wasPlaying = state.phase === 'playing';
+    const playingSide = state.activeSide;
+    const positionBefore = state.tapePositionSec;
     if (state.phase === 'playing') dispatch({ type: 'TICK', dt, positionSec: audio.getPosition() ?? undefined });
     else if (state.phase === 'rewinding' || state.phase === 'fast_forwarding') dispatch({ type: 'TICK', dt });
+    // Count how far the tape actually played this step (jumps happen while winding, not here).
+    if (wasPlaying) measureListening(Math.min(5, Math.max(0, state.tapePositionSec - positionBefore)), playingSide);
     scene.setTransport({ phase: state.phase, side: state.activeSide, progress: progress(state) });
     scene.setLevel(state.phase === 'playing' ? audio.getLevel() : 0);
     scene.update(dt);
@@ -527,6 +569,7 @@ async function boot() {
   tapeToggle.addEventListener('click', () => {
     audio.setTapeEffects(!audio.tapeEffects);
     showTape();
+    trackEvent('mixtape_tape_hiss', { enabled: audio.tapeEffects });
   });
   showTape();
 

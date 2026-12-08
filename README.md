@@ -74,6 +74,26 @@ card has an address:
 - If people will share the Webflow page rather than the card's own address, the preview comes
   from Webflow: upload `preview.png` as that page's Open Graph image in its page settings.
 
+## Listening analytics
+
+The card sends listening events to the Webflow page around it, and a short script in that
+page's custom code (footer) passes them to the site's Google tag. The script only accepts
+messages from the card's own address. Events, all prefixed `mixtape_`:
+
+| Event | When | Details |
+| --- | --- | --- |
+| `mixtape_insert` | "Insert mixtape" pressed | |
+| `mixtape_track_play` | a track starts playing (once per track per visit) | `side`, `track` |
+| `mixtape_track_jump` | a track picked from the track list | `side`, `track` |
+| `mixtape_side_flip` | the tape is turned over | `to_side`, `trigger` (eject, auto, track) |
+| `mixtape_progress` | 25/50/75/100% of a side actually heard | `side`, `percent` |
+| `mixtape_listen_minute` | each full minute actually played | `minute` (count events for total minutes) |
+| `mixtape_note_reopen` | the note reopened while listening | |
+| `mixtape_tape_hiss` | tape hiss switched on or off | `enabled` |
+
+To see track names and sides in reports, register `track`, `side`, `percent` and `trigger`
+as event-scoped custom dimensions in Google Analytics (Admin → Custom definitions).
+
 ## Locking
 
 Without `?edit=1` there is no editing chrome at all. To switch `?edit=1` off for good, export with
@@ -103,6 +123,7 @@ same for one link. To edit a locked card again, set `"locked": false` in `config
 - `js/audio-engine.js`: synth placeholder, recorded-file playback, tape effects, sound effects
 - `js/scene.js`, `js/label.js`: the 3D scene and the cassette label artwork
 - `js/main.js`: wires everything together
+- `js/analytics.js`: listening events sent to the page around the card
 - `preview.png`: link preview image
 - `vendor/three/`, `fonts/`: bundled Three.js (MIT), Poppins, JetBrains Mono (SIL OFL) and Rock Salt (Apache 2.0)
 
