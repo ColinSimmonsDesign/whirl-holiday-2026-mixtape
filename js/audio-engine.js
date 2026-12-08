@@ -167,7 +167,7 @@ export class AudioEngine {
   buildGraph() {
     const Ctx = globalThis.AudioContext || globalThis.webkitAudioContext;
     if (!Ctx) return;
-    const ctx = (this.ctx = new Ctx({ latencyHint: 'interactive' }));
+    const ctx = (this.ctx = new Ctx({ latencyHint: 'playback' }));
 
     this.master = ctx.createGain();
     this.master.gain.value = 0.9 * this.volume;
@@ -311,12 +311,14 @@ export class AudioEngine {
   }
 
   loadTrack(track) {
-    if (this.el.dataset.url === track.url) return;
+    if (this.el.dataset.url === track.url) return false;
     this.el.dataset.url = track.url;
     const crossOrigin = /^https?:/i.test(track.url) && new URL(track.url).origin !== location.origin;
     if (crossOrigin) this.el.crossOrigin = 'anonymous';
     else this.el.removeAttribute('crossorigin');
     this.el.src = track.url;
+    this.el.load();
+    return true;
   }
 
   // --- Transport ---------------------------------------------------------------------
@@ -398,14 +400,17 @@ export class AudioEngine {
       kind: 'file',
       side,
       index: 0,
-      pending: positionSec, // reported until the element has actually seeked
+      pending: positionSec, // reported until the element is actually playing at the target
       finished: false,
+      cleanup: null,
       position: () => {
         if (session.finished) return total + 0.01;
         if (session.pending !== null) return session.pending;
         return tracks[session.index].start + el.currentTime;
       },
       end: () => {
+        session.cleanup?.();
+        session.cleanup = null;
         el.pause();
         this.fileGain.gain.cancelScheduledValues(ctx.currentTime);
         this.fileGain.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
@@ -416,6 +421,8 @@ export class AudioEngine {
   }
 
   playTrackAt(session, positionSec) {
+    session.cleanup?.();
+    session.cleanup = null;
     const el = this.el;
     const tracks = this.tracks[session.side];
     let index = tracks.findIndex((track) => positionSec < track.start + track.duration);
@@ -425,7 +432,22 @@ export class AudioEngine {
     session.index = index;
     session.pending = positionSec;
 
+    let fallback = 0;
+    let fadedIn = false;
+    const fadeIn = () => {
+      if (fadedIn || this.session !== session) return;
+      fadedIn = true;
+      clearTimeout(fallback);
+      el.removeEventListener('playing', fadeIn);
+      session.pending = null;
+      const now = this.ctx.currentTime;
+      this.fileGain.gain.cancelScheduledValues(now);
+      this.fileGain.gain.setValueAtTime(0, now);
+      this.fileGain.gain.linearRampToValueAtTime(1, now + 0.05);
+    };
+
     const begin = () => {
+      el.removeEventListener('loadedmetadata', begin);
       if (this.session !== session) return;
       // Seek only when the playhead is really somewhere else. A seek to where it already is
       // still throws away the buffered audio, and Safari stutters as it restarts.
@@ -436,13 +458,25 @@ export class AudioEngine {
           /* not seekable yet; play from where it is */
         }
       }
-      session.pending = null;
-      this.fileGain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.03);
+      // Call play() immediately so Safari buffers after a seek without stalling,
+      // but hold fileGain at 0 until `playing` fires (with a 1 s safety fallback).
+      const now = this.ctx.currentTime;
+      this.fileGain.gain.cancelScheduledValues(now);
+      this.fileGain.gain.setValueAtTime(0, now);
+      el.addEventListener('playing', fadeIn);
+      fallback = setTimeout(fadeIn, 1000);
       el.play().catch((error) => console.warn('[mixtape] Audio playback was blocked.', error));
     };
-    this.loadTrack(track);
-    if (el.readyState >= 1) begin();
-    else el.addEventListener('loadedmetadata', begin, { once: true });
+
+    session.cleanup = () => {
+      clearTimeout(fallback);
+      el.removeEventListener('loadedmetadata', begin);
+      el.removeEventListener('playing', fadeIn);
+    };
+
+    const changed = this.loadTrack(track);
+    if (!changed && el.readyState >= 1) begin();
+    else el.addEventListener('loadedmetadata', begin);
   }
 
   onTrackEnded() {
